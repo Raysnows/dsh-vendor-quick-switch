@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const plain = value => JSON.parse(JSON.stringify(value));
 const MARKER = "    return {\n      inject: ['slots', 'locale'],";
-const EXPOSE = "    return {\n      __test: { orderVendors, isVisionTwin, vendorFor, modelRowFor, selectionFor, settings, panel, credits, creditSourceOf, abbreviateCredit, creditExact, creditView, magpieAccountsFor, magpieCredit, parseMagpieBalance },\n      inject: ['slots', 'locale'],";
+const EXPOSE = "    return {\n      __test: { orderVendors, isVisionTwin, vendorFor, modelRowFor, surfaceOf, menuCardOf, columnHeightStore, MIN_COLUMN_HEIGHT, selectionFor, settings, panel, credits, creditSourceOf, abbreviateCredit, creditExact, creditView, magpieAccountsFor, magpieCredit, parseMagpieBalance },\n      inject: ['slots', 'locale'],";
 
 const React = {
   createElement: () => null,
@@ -38,6 +38,7 @@ function load(withStyles = true) {
       localStorage: {
         getItem: key => (store.has(key) ? store.get(key) : null),
         setItem: (key, value) => store.set(key, value),
+        removeItem: key => store.delete(key),
       },
     },
     console: { error: () => {} },
@@ -60,10 +61,18 @@ function load(withStyles = true) {
   assert.ok(source.includes('var(--dsw-menu-surface-fill'), 'menu surface fill token');
   assert.ok(source.includes('var(--dsw-menu-backdrop-filter'), 'menu backdrop token');
 
+  // The grip lives inside the column whose capture handler swallows presses to
+  // keep the shipped menu open; a listener on the grip itself would never fire,
+  // so the drag has to start from that same capture handler.
+  assert.ok(source.includes('if (onGrip(event.target))'), 'the resize starts from the press the column swallows');
+  assert.ok(source.includes('beginDrag(event)'), 'the swallowed grip press begins the drag');
+  assert.ok(!/grip\.addEventListener\('pointerdown'/.test(source), 'no drag listener hidden below the capture handler');
+
   const plugin = definition.factory(() => React);
   const {
-    orderVendors, isVisionTwin, vendorFor, modelRowFor, selectionFor, settings, panel,
-    credits, creditSourceOf, abbreviateCredit, creditExact, creditView, magpieAccountsFor, magpieCredit, parseMagpieBalance,
+    orderVendors, isVisionTwin, vendorFor, modelRowFor, surfaceOf, menuCardOf, selectionFor, settings, panel,
+    columnHeightStore, MIN_COLUMN_HEIGHT, credits, creditSourceOf, abbreviateCredit, creditExact, creditView,
+    magpieAccountsFor, magpieCredit, parseMagpieBalance,
   } = plugin.__test;
 
   assert.equal(settings.getSnapshot(), 'panel');
@@ -71,6 +80,23 @@ function load(withStyles = true) {
   assert.equal(store.get('dsh-vendor-quick-switch.settings'), '{"mode":"menu"}');
   settings.set('panel');
   assert.equal(settings.getSnapshot(), 'panel');
+
+  /* The dragged length must survive a reopen and a reload, so it is written to
+   * the same browser storage the mode uses. */
+  assert.equal(columnHeightStore.getSnapshot(), null, 'no dragged length by default');
+  columnHeightStore.set(260);
+  assert.equal(columnHeightStore.getSnapshot(), 260);
+  assert.equal(store.get('dsh-vendor-quick-switch.height'), '260', 'the dragged length is stored');
+  columnHeightStore.set(259.6);
+  assert.equal(columnHeightStore.getSnapshot(), 260, 'the length is a whole pixel count');
+  columnHeightStore.set(null);
+  assert.equal(columnHeightStore.getSnapshot(), null, 'resetting returns to automatic length');
+  assert.equal(store.has('dsh-vendor-quick-switch.height'), false, 'resetting clears the stored length');
+  columnHeightStore.set(MIN_COLUMN_HEIGHT - 1);
+  assert.equal(columnHeightStore.getSnapshot(), null, 'a length below the minimum is ignored');
+  columnHeightStore.set(MIN_COLUMN_HEIGHT);
+  assert.equal(columnHeightStore.getSnapshot(), MIN_COLUMN_HEIGHT);
+  columnHeightStore.set(null);
 
   const groups = [
     { id: 'tb', name: 'TB积分助手', models: [{ id: 'm1', name: 'Model One' }] },
@@ -99,6 +125,64 @@ function load(withStyles = true) {
   assert.equal(shown.surface, surface, 'the index follows the shipped menu element itself');
   panel.close();
   assert.equal(panel.getSnapshot().open, false);
+
+  /* The 0.3 host portals the menu under a full-window fixed layer, so walking
+   * ancestors from the seat used to return that layer and place the index
+   * against the whole viewport. The marked card must win. */
+  const rectOf = (top, bottom, left, right) => ({
+    top, bottom, left, right, width: right - left, height: bottom - top,
+  });
+  const card = {
+    isConnected: true,
+    closest: () => null,
+    getBoundingClientRect: () => rectOf(500, 800, 300, 560),
+  };
+  const popup = {
+    parentElement: null,
+    getBoundingClientRect: () => rectOf(420, 780, 300, 560),
+  };
+  const layer = {
+    parentElement: null,
+    getBoundingClientRect: () => rectOf(0, 800, 0, 1000),
+  };
+  const seat = {
+    staticBox: true,
+    parentElement: layer,
+    closest: () => null,
+    getBoundingClientRect: () => rectOf(0, 0, 0, 0),
+  };
+  const previousQuery = context.document.querySelector;
+  const previousStyle = context.window.getComputedStyle;
+  context.document.querySelector = selector => (selector === '[data-model-menu]' ? card : null);
+  context.window.getComputedStyle = node => ({ position: node !== null && node !== undefined && node.staticBox === true ? 'static' : 'fixed' });
+  assert.equal(surfaceOf(seat), card, 'the marked menu card wins over a full-window layer');
+  const ownCard = {
+    isConnected: true,
+    getBoundingClientRect: () => rectOf(400, 700, 320, 580),
+  };
+  const owningSeat = {
+    staticBox: true,
+    parentElement: layer,
+    closest: selector => (selector === '[data-model-menu]' ? ownCard : null),
+    getBoundingClientRect: () => rectOf(0, 0, 0, 0),
+  };
+  assert.equal(surfaceOf(owningSeat), ownCard, 'a card that owns the seat is used directly');
+
+  /* Without any marker, a full-window wrapper is skipped and the real popup is
+   * taken, so an older or portal-less host still anchors correctly. */
+  context.document.querySelector = () => null;
+  layer.parentElement = popup;
+  const unmarkedSeat = {
+    staticBox: true,
+    parentElement: layer,
+    closest: () => null,
+    getBoundingClientRect: () => rectOf(0, 0, 0, 0),
+  };
+  assert.equal(surfaceOf(unmarkedSeat), popup, 'a full-window wrapper is skipped for the real popup');
+  assert.equal(surfaceOf(null), null, 'no seat means no surface');
+  assert.equal(menuCardOf(null), null, 'no seat means no card');
+  context.document.querySelector = previousQuery;
+  context.window.getComputedStyle = previousStyle;
 
   /* ---------------------------------------------------------------- credits */
 

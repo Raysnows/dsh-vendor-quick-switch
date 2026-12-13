@@ -46,7 +46,7 @@ function load() {
   };
   vm.createContext(context);
   vm.runInContext(raw.replace(MARKER, EXPOSE), context, { filename: 'client.js' });
-  return { definition };
+  return { definition, context };
 }
 
 function makeReact() {
@@ -114,7 +114,7 @@ const directory = {
 };
 const models = { directoryFor: id => (assert.equal(id, 'session-1'), directory) };
 
-const { definition } = load();
+const { definition, context } = load();
 const { React, harness } = makeReact();
 const plugin = definition.factory(() => React);
 const { VendorSeat, VendorIndex, SettingsCard, panel, settings, credits } = plugin.__test;
@@ -161,8 +161,10 @@ const index = VendorIndex({ getModels: () => models, t: key => key });
 assert.equal(index.props.className, 'vqs-col');
 assert.equal(index.props.style.width, 176);
 assert.equal(index.props.style.left, 560 + 6, 'attaches beside the shipped menu');
-assert.equal(index.props.style.top, 300, 'starts level with the shipped menu');
-assert.ok(index.props.style.top + index.props.style.maxHeight <= 800 - 132, 'clears the tool row');
+assert.equal(index.props.style.bottom, 800 - 520, 'the bottom edge sits on the menu bottom, above the composer');
+assert.equal(index.props.style.top, undefined, 'the column is anchored at the bottom, not the top');
+assert.equal(index.props.style.maxHeight, 520 - 300, 'the automatic length mirrors the menu height');
+assert.ok(800 - index.props.style.bottom - index.props.style.maxHeight >= 8, 'stays below the window top');
 
 // A menu that renders far past the window must not drag the column with it:
 // the column is clamped to the band and the menu itself is left alone.
@@ -178,9 +180,41 @@ assert.ok(index.props.style.top + index.props.style.maxHeight <= 800 - 132, 'cle
   harness.index = 0;
   harness.queue = [{ top: 12, bottom: 1400, left: 400, right: 560 }, null];
   const tall = VendorIndex({ getModels: () => models, t: key => key });
-  assert.ok(tall.props.style.top >= 8, 'column stays below the ceiling');
-  assert.ok(tall.props.style.top + tall.props.style.maxHeight <= 800 - 132, 'column stays in the band');
+  assert.ok(tall.props.style.maxHeight <= 340, 'a menu past the window top cannot make the column taller than its cap');
+  assert.ok(tall.props.style.bottom >= 0, 'the column never starts below the window bottom');
   assert.deepEqual(spilling.style, { top: '', bottom: '', maxHeight: '' }, 'the shipped menu is untouched');
+  panel.show('session-1', surface);
+}
+
+/* Measured from a live 0.3 window with seven vendors: the old layout grew the
+ * column downward from the menu top, so it ran past the bottom of the window and
+ * the last row was sliced by the screen edge. With the bottom edge pinned to the
+ * menu bottom, no part of the column may reach the composer or leave the window. */
+{
+  const windowWidth = 628;
+  const windowHeight = 421;
+  const previousWidth = context.window.innerWidth;
+  const previousHeight = context.window.innerHeight;
+  context.window.innerWidth = windowWidth;
+  context.window.innerHeight = windowHeight;
+  const live = {
+    isConnected: true,
+    contains: () => true,
+    getBoundingClientRect: () => ({ top: 223, bottom: 331, left: 248, right: 496 }),
+    querySelector: () => null,
+  };
+  panel.show('session-live', live);
+  harness.index = 0;
+  harness.queue = [{ top: 223, bottom: 331, left: 248, right: 496 }, null];
+  const liveColumn = VendorIndex({ getModels: () => models, t: key => key });
+  const style = liveColumn.props.style;
+  const topEdge = windowHeight - style.bottom - style.maxHeight;
+  assert.equal(windowHeight - style.bottom, 331, 'bottom edge is the menu bottom, above the composer');
+  assert.ok(topEdge >= 0, 'the column never starts above the window');
+  assert.ok(style.maxHeight >= 120, 'a short menu still shows a usable list');
+  assert.ok(topEdge + style.maxHeight <= windowHeight - 8 + 0.5, 'nothing is sliced by the bottom edge');
+  context.window.innerWidth = previousWidth;
+  context.window.innerHeight = previousHeight;
   panel.show('session-1', surface);
 }
 

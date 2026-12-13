@@ -10,6 +10,7 @@ The shipped model menu groups models by provider, so switching vendors on a long
 
 - open the model menu → the index appears next to it, attached to the menu's own rectangle;
 - scroll the vendor list with the wheel;
+- drag the little handle in its top-left corner to set how long the list is (arrow keys work too, double-click restores the automatic length); the length is remembered in this browser;
 - click a vendor → the shipped model list brings that vendor's heading to the top by stable provider id, with its models underneath; a trailing vendor stops at the list's maximum scroll;
 - drill into the model pane → the index stays, and leaves when the menu closes;
 - pick a model → switching goes through the same directory and write path as the shipped selector, so the two never disagree.
@@ -42,7 +43,7 @@ Magpie matching uses real route/provider metadata, not model-name guesses. Prepa
 dsh plugin --profile web add dsh-vendor-quick-switch
 ```
 
-Or from the app: **Plugins → Add plugin**, then install `dsh-vendor-quick-switch`. Requires dsh `>= 0.2.2-rc.3`.
+Or from the app: **Plugins → Add plugin**, then install `dsh-vendor-quick-switch`. Requires dsh `>= 0.2.2-rc.3, < 0.4.0`.
 
 ## Settings
 
@@ -57,7 +58,7 @@ The choice is stored in this browser's `localStorage` under `dsh-vendor-quick-sw
 
 ## Compatibility
 
-- dsh `>= 0.2.2-rc.3` (uses the session-scoped `conversation.input.model.options` slot and `ctx.modelDirectories`).
+- dsh `>= 0.2.2-rc.3, < 0.4.0` (uses the session-scoped `conversation.input.model.options` slot and `ctx.modelDirectories`; verified on the 0.3 model menu).
 - The panel is plain DOM over the shipped menu's rectangle; no Client package is imported, so a renamed internal class cannot break it.
 - A folder-switchable model with no reasoning metadata still switches; the effort stays at the provider default and remains editable in the shipped Effort row.
 
@@ -86,6 +87,7 @@ MIT.
 
 - 打开模型菜单 → 索引贴着菜单出现；
 - 鼠标滚轮滚厂商；
+- 左上角有个小把手，拖动就能调厂商列表的长度（聚焦后方向键也行，双击恢复自动长度）；调好的长度记在本机浏览器里；
 - 点厂商 → 按稳定的厂商 ID 定位，把该厂商标题带到列表顶部，模型紧跟在下；末尾厂商最多滚到列表末端；
 - 进到模型列表后索引不消失，菜单关闭时它一起收起；
 - 选模型走与原选择器同一条目录和写入路径，两边永远同步。
@@ -106,7 +108,7 @@ MIT.
 dsh plugin --profile web add dsh-vendor-quick-switch
 ```
 
-或在应用内 **Plugins → Add plugin** 安装 `dsh-vendor-quick-switch`。要求 dsh `>= 0.2.2-rc.3`。
+或在应用内 **Plugins → Add plugin** 安装 `dsh-vendor-quick-switch`。要求 dsh `>= 0.2.2-rc.3, < 0.4.0`。
 
 ### 设置
 
@@ -121,7 +123,7 @@ dsh plugin --profile web add dsh-vendor-quick-switch
 
 ### 兼容性
 
-- dsh `>= 0.2.2-rc.3`（使用会话级 `conversation.input.model.options` 槽位与 `ctx.modelDirectories`）。
+- dsh `>= 0.2.2-rc.3, < 0.4.0`（使用会话级 `conversation.input.model.options` 槽位与 `ctx.modelDirectories`，已在 0.3 的模型菜单上核对）。
 - 面板是基于原菜单矩形的普通 DOM，不 import 任何 Client 包，内部类名重命名不会把它弄坏。
 - 无推理等级的模型照样能切；等级留在 provider 默认值，之后仍可在原“推理等级”里改。
 

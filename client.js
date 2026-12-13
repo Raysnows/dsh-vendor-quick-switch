@@ -25,6 +25,8 @@ window.__ModuleLoader__.load({
       'credits.whale': 'DeepSeek 余额',
       'credits.magpie': 'MAGPIE 额度',
       'credits.title': '{label}：{detail}',
+      'grip.label': '拖动调整厂商索引的长度',
+      'grip.hint': '拖动调整长度，双击恢复自动',
     };
     const en = {
       vendor: 'Vendor',
@@ -44,6 +46,8 @@ window.__ModuleLoader__.load({
       'credits.whale': 'DeepSeek balance',
       'credits.magpie': 'Magpie quota',
       'credits.title': '{label}: {detail}',
+      'grip.label': 'Drag to resize the vendor index',
+      'grip.hint': 'Drag to resize · double-click to reset',
     };
 
     const CSS = `
@@ -68,6 +72,11 @@ window.__ModuleLoader__.load({
 .vqs-col{box-sizing:border-box;position:fixed;z-index:1200;display:flex;flex-direction:column;min-height:0;padding:4px;border:0;border-radius:var(--dsw-radius-lg);background:var(--dsw-menu-surface-fill,var(--dsw-alias-bg-overlay));backdrop-filter:var(--dsw-menu-backdrop-filter,blur(40px) saturate(150%));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,blur(40px) saturate(150%));box-shadow:var(--dsw-elevation-prominent);isolation:isolate;--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);color:var(--dsw-alias-label-primary);--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2)}
 .vqs-scroll{min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}
 .vqs-col .vqs-option{height:30px}
+.vqs-grip{position:absolute;top:2px;left:2px;z-index:2;box-sizing:border-box;width:12px;height:12px;padding:0;border:0;border-top-left-radius:var(--dsw-radius-lg);background:transparent;cursor:ns-resize;opacity:.45;touch-action:none;display:grid;place-items:center;color:var(--dsw-alias-label-tertiary)}
+.vqs-grip::before{content:"";width:8px;height:8px;background-image:repeating-linear-gradient(135deg,currentColor 0 1px,transparent 1px 3px)}
+.vqs-grip:hover,.vqs-grip:focus-visible{opacity:.95}
+.vqs-grip:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-alias-brand-primary)}
+.vqs-grip[data-manual="true"]{opacity:.85}
 .vqs-settings{display:flex;flex-direction:column;gap:8px;padding:10px 0}
 .vqs-settings-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .vqs-settings-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
@@ -123,6 +132,57 @@ window.__ModuleLoader__.load({
     function useMode() {
       return React.useSyncExternalStore(settings.subscribe, settings.getSnapshot);
     }
+
+    /* ------------------------------------------------------------ height store */
+
+    /**
+     * A length the user dragged for the vendor index, in pixels, or `null` for
+     * "follow the menu". Kept in the browser so the same length comes back on
+     * the next menu open and after a reload; a stored length never overrides
+     * the viewport clamp at render time.
+     */
+    const HEIGHT_KEY = 'dsh-vendor-quick-switch.height';
+    const MIN_COLUMN_HEIGHT = 120;
+
+    const columnHeightStore = (function createColumnHeight() {
+      let value = null;
+      try {
+        const raw = window.localStorage.getItem(HEIGHT_KEY);
+        if (raw !== null) {
+          const parsed = Number(raw);
+          if (Number.isFinite(parsed) && parsed >= MIN_COLUMN_HEIGHT) value = Math.round(parsed);
+        }
+      } catch {
+        /* blocked storage keeps the automatic length */
+      }
+      const listeners = new Set();
+      const emit = () => {
+        for (const listener of Array.from(listeners)) listener();
+      };
+      return {
+        getSnapshot: () => value,
+        subscribe(listener) {
+          listeners.add(listener);
+          return () => {
+            listeners.delete(listener);
+          };
+        },
+        set(next) {
+          const normalized = Number.isFinite(next) && next >= MIN_COLUMN_HEIGHT
+            ? Math.round(next)
+            : null;
+          if (normalized === value) return;
+          value = normalized;
+          try {
+            if (normalized === null) window.localStorage.removeItem(HEIGHT_KEY);
+            else window.localStorage.setItem(HEIGHT_KEY, String(normalized));
+          } catch {
+            /* the in-memory value still applies */
+          }
+          emit();
+        },
+      };
+    })();
 
     /* ------------------------------------------------------------ panel store */
 
@@ -735,12 +795,91 @@ window.__ModuleLoader__.load({
 
     const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
-    /** Nearest fixed/absolute ancestor: the shipped menu surface. */
+    /**
+     * The shipped popup card itself.
+     *
+     * The 0.3 host marks it `data-model-menu`; older builds do not, so the
+     * card's style-module class (`..._menu`) and its generated `…-menu` id are
+     * checked too. Every lookup is a `closest` from the seat first, so a second
+     * menu elsewhere on the page can never be mistaken for this one.
+     */
+    function menuCardOf(node) {
+      /* The popup is the fixed-position card; a className substring alone can
+       * also hit inner labels, so the fixed check is what makes it the card. */
+      const isCard = element => {
+        if (element === null || element === undefined) return false;
+        if (typeof element.getBoundingClientRect !== 'function') return false;
+        const box = element.getBoundingClientRect();
+        if (box === null || box === undefined) return false;
+        if (typeof window === 'undefined' || window === null) return true;
+        const viewportWidth = typeof window.innerWidth === 'number' ? window.innerWidth : 0;
+        const viewportHeight = typeof window.innerHeight === 'number' ? window.innerHeight : 0;
+        if (viewportWidth > 0 && viewportHeight > 0
+          && box.width >= viewportWidth * 0.92 && box.height >= viewportHeight * 0.92) return false;
+        if (typeof window.getComputedStyle !== 'function') return true;
+        const style = window.getComputedStyle(element);
+        return style !== null && style !== undefined && style.position === 'fixed';
+      };
+      const upward = ['[data-model-menu]', '[class*="_menu"]'];
+      if (node !== null && node !== undefined && typeof node.closest === 'function') {
+        for (const selector of upward) {
+          let found = null;
+          try {
+            found = node.closest(selector);
+          } catch {
+            found = null;
+          }
+          if (isCard(found)) return found;
+        }
+      }
+      if (typeof document === 'undefined' || document === null || typeof document.querySelector !== 'function') return null;
+      for (const selector of ['[data-model-menu]', '[id$="-menu"][role]']) {
+        let found = null;
+        try {
+          found = document.querySelector(selector);
+        } catch {
+          found = null;
+        }
+        if (isCard(found)) return found;
+      }
+      return null;
+    }
+
+    /** Rendered with a real box: a bare wrapper or a collapsed anchor is unusable. */
+    function boxed(node) {
+      if (node === null || node === undefined) return false;
+      if (typeof node.getBoundingClientRect !== 'function') return false;
+      const rect = node.getBoundingClientRect();
+      if (rect === null || rect === undefined) return false;
+      const width = typeof rect.width === 'number' ? rect.width : 0;
+      const height = typeof rect.height === 'number' ? rect.height : (typeof rect.bottom === 'number' ? rect.bottom - rect.top : 0);
+      return width > 0 && height > 0;
+    }
+
+    /**
+     * The shipped menu surface.
+     *
+     * The host marks its popup with `data-model-menu`, so prefer that card: the
+     * menu is portalled under a full-window fixed layer, and walking ancestors
+     * from the seat can otherwise stop on that layer and position the index
+     * against the whole viewport. Ancestors that cover almost the entire window
+     * are skipped for the same reason; the old walk remains for older hosts.
+     */
     function surfaceOf(node) {
+      const card = menuCardOf(node);
+      if (boxed(card)) return card;
+      const viewportWidth = typeof window.innerWidth === 'number' ? window.innerWidth : 0;
+      const viewportHeight = typeof window.innerHeight === 'number' ? window.innerHeight : 0;
       let current = node;
       while (current !== null && current !== undefined && current !== document.body) {
         const style = window.getComputedStyle(current);
-        if (style.position === 'fixed' || style.position === 'absolute') return current;
+        if (style.position === 'fixed' || style.position === 'absolute') {
+          const rect = typeof current.getBoundingClientRect === 'function' ? current.getBoundingClientRect() : null;
+          const coversWindow = rect !== null && rect !== undefined
+            && viewportWidth > 0 && viewportHeight > 0
+            && rect.width >= viewportWidth * 0.92 && rect.height >= viewportHeight * 0.92;
+          if (!coversWindow) return current;
+        }
         current = current.parentElement;
       }
       return node;
@@ -886,6 +1025,8 @@ window.__ModuleLoader__.load({
       const state = React.useSyncExternalStore(panel.subscribe, panel.getSnapshot);
       const [rect, setRect] = React.useState(null);
       const [activeId, setActiveId] = React.useState(null);
+      const [dragHeight, setDragHeight] = React.useState(null);
+      const manualHeight = React.useSyncExternalStore(columnHeightStore.subscribe, columnHeightStore.getSnapshot);
       const columnRef = React.useRef(null);
       const { state: catalog } = useDirectory(getModels, state.sessionId);
       const creditRows = useCredits();
@@ -956,13 +1097,67 @@ window.__ModuleLoader__.load({
          * so it must swallow the press AND refuse focus — a focused row here
          * would fire the menu's own blur handler and dismiss everything. This
          * mirrors how the menu's own rows keep focus with preventDefault. */
-        const swallowPress = event => { event.stopPropagation(); };
-        const swallowFocus = event => { event.preventDefault(); event.stopPropagation(); };
+        const grip = typeof column.querySelector === 'function' ? column.querySelector('.vqs-grip') : null;
+        const onGrip = target => grip !== null && grip !== undefined
+          && (target === grip || (typeof grip.contains === 'function' && grip.contains(target)));
+        let detachDrag = null;
+
+        /**
+         * Start a resize from the press that the column is about to swallow.
+         *
+         * The drag handler cannot live on the grip: this capture listener runs on
+         * the column first and stops the event, so a listener on the grip (or a
+         * React handler at the root) would never see it. Handling the press here
+         * keeps the menu open and gives the drag its starting point in one go.
+         */
+        const beginDrag = event => {
+          const box = column.getBoundingClientRect();
+          const startY = event.clientY;
+          const startHeight = box.height;
+          let latest = startHeight;
+          /* The bottom edge is the anchor, so the most this column can span is
+           * the distance from that edge up to the top inset. */
+          const limit = Math.max(MIN_COLUMN_HEIGHT, box.bottom - COLUMN_INSET);
+          const move = moveEvent => {
+            /* Dragging up lengthens the list, matching the upward growth. */
+            latest = Math.max(MIN_COLUMN_HEIGHT, Math.min(limit, startHeight + (startY - moveEvent.clientY)));
+            setDragHeight(latest);
+          };
+          const finish = () => {
+            window.removeEventListener('pointermove', move, true);
+            window.removeEventListener('pointerup', finish, true);
+            window.removeEventListener('pointercancel', finish, true);
+            detachDrag = null;
+            /* A plain click on the grip must not freeze the automatic length. */
+            if (Math.abs(latest - startHeight) >= 1) columnHeightStore.set(latest);
+            setDragHeight(null);
+          };
+          window.addEventListener('pointermove', move, true);
+          window.addEventListener('pointerup', finish, true);
+          window.addEventListener('pointercancel', finish, true);
+          detachDrag = finish;
+        };
+
+        const swallowPress = event => {
+          if (onGrip(event.target)) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.button === undefined || event.button === 0) beginDrag(event);
+            return;
+          }
+          event.stopPropagation();
+        };
+        const swallowFocus = event => {
+          event.preventDefault();
+          event.stopPropagation();
+        };
         column.addEventListener('pointerdown', swallowPress, true);
         column.addEventListener('mousedown', swallowFocus, true);
+
         return () => {
           column.removeEventListener('pointerdown', swallowPress, true);
           column.removeEventListener('mousedown', swallowFocus, true);
+          if (typeof detachDrag === 'function') detachDrag();
         };
       }, [state.open, rect]);
 
@@ -970,12 +1165,31 @@ window.__ModuleLoader__.load({
 
       const viewportWidth = window.innerWidth;
       const viewportHeight = window.innerHeight;
-      const floor = viewportHeight - COLUMN_FLOOR;
       const ceiling = COLUMN_INSET;
-      /* Bound this column to the viewport only. The shipped menu keeps its own
-       * height and length untouched, even when it renders past the window. */
-      const columnHeight = Math.max(120, Math.min(COLUMN_MAX_HEIGHT, floor - ceiling));
-      const top = clamp(rect.top, ceiling, Math.max(ceiling, floor - columnHeight));
+      /* This column is glued to the menu's BOTTOM edge and grows upward.
+       *
+       * The menu already sits just above the composer, so its bottom edge is the
+       * last line the index may reach: growing downward from there would cover
+       * the input row and run off the bottom of the window, which is how the
+       * last row ended up sliced by the screen edge. Anchoring the bottom keeps
+       * the pair reading as one surface, keeps the composer clear, and makes a
+       * longer list grow up instead of spilling down. */
+      const menuBottom = typeof rect.bottom === 'number' ? rect.bottom : viewportHeight - COLUMN_FLOOR;
+      const floor = Math.min(viewportHeight - COLUMN_INSET, Math.max(menuBottom, ceiling + MIN_COLUMN_HEIGHT));
+      /* Automatic length mirrors the menu's own height, capped by the room above
+       * that edge and by the column maximum. */
+      const automaticHeight = Math.max(
+        MIN_COLUMN_HEIGHT,
+        Math.min(COLUMN_MAX_HEIGHT, floor - Math.max(ceiling, rect.top)),
+      );
+      /* A dragged length wins over the automatic one, but never past the window
+       * top: growing is bounded by the space above the composer, not below it. */
+      const heightCeiling = Math.max(MIN_COLUMN_HEIGHT, floor - ceiling);
+      const chosenHeight = dragHeight !== null ? dragHeight : manualHeight;
+      const columnHeight = chosenHeight !== null
+        ? Math.max(MIN_COLUMN_HEIGHT, Math.min(heightCeiling, chosenHeight))
+        : automaticHeight;
+      const bottomInset = Math.max(COLUMN_INSET, viewportHeight - floor);
 
       const rightRoom = viewportWidth - COLUMN_INSET - (rect.right + COLUMN_GAP);
       const left = rightRoom >= COLUMN_WIDTH
@@ -1037,8 +1251,29 @@ window.__ModuleLoader__.load({
         onMouseDown: event => { event.preventDefault(); event.stopPropagation(); },
         role: 'menu',
         'aria-label': t('menu.providers'),
-        style: { top, left, width: COLUMN_WIDTH, maxHeight: columnHeight },
+        style: { bottom: bottomInset, left, width: COLUMN_WIDTH, maxHeight: columnHeight },
       },
+        h('button', {
+          type: 'button',
+          className: 'vqs-grip',
+          'data-manual': manualHeight !== null ? 'true' : 'false',
+          'aria-label': t('grip.label'),
+          title: t('grip.hint'),
+          tabIndex: 0,
+          onDoubleClick: event => {
+            event.preventDefault();
+            event.stopPropagation();
+            columnHeightStore.set(null);
+          },
+          onKeyDown: event => {
+            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+            event.preventDefault();
+            event.stopPropagation();
+            /* The panel grows upward, so Up is longer and Down is shorter. */
+            const step = event.key === 'ArrowUp' ? 24 : -24;
+            columnHeightStore.set(Math.max(MIN_COLUMN_HEIGHT, Math.min(heightCeiling, columnHeight + step)));
+          },
+        }),
         h('div', { className: 'vqs-scroll', role: 'group' },
           vendors.length === 0
             ? h('div', { className: 'vqs-status', role: 'status' },

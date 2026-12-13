@@ -80,4 +80,62 @@ assert.equal('display' in publicRow.windows[0], false);
   assert.deepEqual(result.providers, [], 'no gateway is an empty answer, not a plugin failure');
 }
 
+
+
+/* ------------------------------------------------------------------ apply idempotency */
+/*
+ * 2026-11-22: the profile showed the plugin as 异常 with
+ *   webserver: duplicate exact route "/api/vendor-quick-switch/magpie-quotas"
+ * The route was registered twice in one process. Registration must therefore be
+ * idempotent: a second apply has to reuse the existing route instead of throwing,
+ * because the throw escaped apply and marked the whole plugin as failed.
+ */
+{
+  const { apply } = await import('../index.js');
+  const routes = new Map();
+  const server = {
+    register(route) {
+      if (routes.has(route.path)) throw new Error(`webserver: duplicate ${route.kind} route "${route.path}"`);
+      routes.set(route.path, route);
+      return () => routes.delete(route.path);
+    },
+  };
+  const ctx = { get: (name) => (name === 'webServer' ? server : undefined) };
+
+  const disposeFirst = apply(ctx);
+  assert.equal(routes.size, 1, 'the first apply registers the route once');
+
+  // Second apply in the same process must not throw, and must not double-register.
+  const disposeSecond = apply(ctx);
+  assert.equal(routes.size, 1, 'a repeated apply leaves exactly one route');
+  assert.equal(typeof disposeSecond, 'function', 'a repeated apply still returns a disposer');
+
+  // The duplicate disposer must not remove the original route.
+  disposeSecond();
+  assert.equal(routes.size, 1, 'disposing the duplicate apply keeps the original route');
+
+  // The owner still cleans up.
+  disposeFirst();
+  assert.equal(routes.size, 0, 'the owning disposer removes the route');
+}
+
+{
+  // A route owned by someone else (not this module) is tolerated, not fatal.
+  const { apply } = await import('../index.js');
+  const routes = new Map();
+  const foreign = () => {};
+  routes.set('/api/vendor-quick-switch/magpie-quotas', { path: '/api/vendor-quick-switch/magpie-quotas' });
+  const server = {
+    register(route) {
+      if (routes.has(route.path)) throw new Error(`webserver: duplicate ${route.kind} route "${route.path}"`);
+      routes.set(route.path, route);
+      return () => routes.delete(route.path);
+    },
+  };
+  const ctx = { get: (name) => (name === 'webServer' ? server : undefined) };
+  assert.doesNotThrow(() => apply(ctx), 'a foreign owner of the same path must not fail the plugin');
+  assert.equal(routes.size, 1, 'the foreign route is left alone');
+  void foreign;
+}
+
 console.log('vendor quick switch: Magpie host discovery, privacy, and trust tests passed');

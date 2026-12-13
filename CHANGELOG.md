@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.0.5
+
+- Works on DSH 0.3 again. 0.3.0-rc.1 refused to load the plugin because its
+  declared DSH range stopped below `0.3.0`, so the whole bundle was skipped and
+  the vendor index disappeared. The range is now open through the 0.3 line, and
+  the client half was re-checked against the 0.3 model menu: the vendor slot, the
+  provider id on each model row, and the menu/group layout it attaches to are all
+  still there.
+- The vendor index now stays attached to the model menu after the 0.3 redesign.
+  0.3 renders the menu inside a full-window layer, and the index was measuring
+  that layer, so it parked in a corner of the window instead of beside the menu;
+  it also only looked right once the long model list happened to reach that
+  corner. It now measures the menu card itself, ignores any full-window wrapper,
+  and re-reads the position every frame, so it follows the menu when the vendor
+  list gets shorter or longer (a channel dropped, providers removed) and when
+  you drill into the model list.
+- Nothing else changed in behaviour: same panel and in-menu modes, same credit
+  badges, same silent fallback on machines without a quota source.
+- The index has a small handle in its top-left corner for setting how long the
+  vendor list is. Drag it, or use the arrow keys while it is focused; a
+  double-click goes back to the automatic length. The chosen length is stored in
+  this browser and returns the next time the menu opens, even after a reload.
+- The optional quota bridge no longer reports the plugin as failed when the same
+  route is composed twice in one session (for example after re-enabling the
+  plugin). The second compose reuses the first route instead of throwing, so the
+  plugin list stays healthy until the next real restart.
+
 ## 1.0.4
 
 - Fixed: clicking the vendor that was already selected did nothing until some
