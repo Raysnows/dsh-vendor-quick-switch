@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.0.6
+
+- Loads on DSH 0.4 again, with compatibility now declared through the 0.5 line
+  including 0.5.0. DSH 0.4 refused the whole bundle because the old range
+  stopped below `0.4.0`; both declared ranges now admit 0.2/0.3, 0.4 and
+  0.5.x. The 0.4 line (`0.4.0-alpha.1` and `0.4.0-rc.1`) was available for
+  verification when this release was prepared; DSH 0.5.0 had not yet been
+  published.
+- Re-checked the model menu on 0.4. The root-pane options slot, the
+  `data-provider-id` marker on model rows, the marked menu card and the shared
+  session model directory are still there, so both the side panel and the
+  in-menu mode keep working without a UI rewrite. Credit badges are unchanged.
+- Fixed resizing the vendor index on 0.4. The drag lived in window listeners
+  owned by the effect that re-runs whenever the menu rectangle moves, so the
+  CSS-anchored 0.4 menu could cancel a drag as it repositioned. The grip now
+  owns the drag with pointer capture, which survives layout changes and keeps
+  receiving moves outside the panel. The tiny top-left corner is replaced by a
+  full-width drag bar above the list, making the resize target easy to grab.
+  Dragging up/down changes the length; a plain click still leaves the automatic
+  length alone, double-click resets it, and the arrow keys still work.
+
 ## 1.0.5
 
 - Works on DSH 0.3 again. 0.3.0-rc.1 refused to load the plugin because its

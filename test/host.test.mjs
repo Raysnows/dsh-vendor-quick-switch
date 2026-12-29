@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   createMagpieQuotaReader,
   isTrustedRequest,
   magpieCandidateBases,
   normalizeMagpieQuota,
 } from '../magpie.js';
+
+/* The manifest is what DSH checks before it loads any of this code. Both copies
+ * of the range must stay in step, and the upper bound must admit through the 0.5 line. */
+const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+assert.equal(manifest.engines.dsh, '>=0.2.2-rc.3 <0.6.0-0', 'the DSH engine range admits 0.5 prereleases and 0.5.0');
+assert.equal(manifest.dsh.compatibility.dsh, manifest.engines.dsh, 'both declared DSH ranges agree');
 
 const request = (host, origin, site) => ({
   headers: {

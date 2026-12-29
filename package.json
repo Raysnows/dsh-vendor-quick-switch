@@ -1,6 +1,6 @@
 {
   "name": "dsh-vendor-quick-switch",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Vendor-first quick model switching for DeepSeek Harness: a side index beside the shipped model menu, plus an in-menu drill-down mode, with optional remaining-credit badges per vendor. · DSH 厂商快速切换：模型菜单旁常驻厂商索引，点厂商直接跳转，不改造原插件；可选按来源探测的剩余额度徽标。",
   "type": "module",
   "main": "index.js",
@@ -56,7 +56,7 @@
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0",
-    "dsh": ">=0.2.2-rc.3 <0.4.0-0"
+    "dsh": ">=0.2.2-rc.3 <0.6.0-0"
   },
   "scripts": {
     "test": "node test/host.test.mjs && node test/client.test.cjs && node test/render.test.cjs",
@@ -76,7 +76,7 @@
       ]
     },
     "compatibility": {
-      "dsh": ">=0.2.2-rc.3 <0.4.0-0"
+      "dsh": ">=0.2.2-rc.3 <0.6.0-0"
     }
   }
 }

@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const plain = value => JSON.parse(JSON.stringify(value));
 const MARKER = "    return {\n      inject: ['slots', 'locale'],";
-const EXPOSE = "    return {\n      __test: { orderVendors, isVisionTwin, vendorFor, modelRowFor, surfaceOf, menuCardOf, columnHeightStore, MIN_COLUMN_HEIGHT, selectionFor, settings, panel, credits, creditSourceOf, abbreviateCredit, creditExact, creditView, magpieAccountsFor, magpieCredit, parseMagpieBalance },\n      inject: ['slots', 'locale'],";
+const EXPOSE = "    return {\n      __test: { orderVendors, isVisionTwin, vendorFor, modelRowFor, surfaceOf, menuCardOf, columnHeightStore, MIN_COLUMN_HEIGHT, resizedHeight, selectionFor, settings, panel, credits, creditSourceOf, abbreviateCredit, creditExact, creditView, magpieAccountsFor, magpieCredit, parseMagpieBalance },\n      inject: ['slots', 'locale'],";
 
 const React = {
   createElement: () => null,
@@ -61,19 +61,26 @@ function load(withStyles = true) {
   assert.ok(source.includes('var(--dsw-menu-surface-fill'), 'menu surface fill token');
   assert.ok(source.includes('var(--dsw-menu-backdrop-filter'), 'menu backdrop token');
 
-  // The grip lives inside the column whose capture handler swallows presses to
-  // keep the shipped menu open; a listener on the grip itself would never fire,
-  // so the drag has to start from that same capture handler.
-  assert.ok(source.includes('if (onGrip(event.target))'), 'the resize starts from the press the column swallows');
-  assert.ok(source.includes('beginDrag(event)'), 'the swallowed grip press begins the drag');
-  assert.ok(!/grip\.addEventListener\('pointerdown'/.test(source), 'no drag listener hidden below the capture handler');
+  // DSH 0.4's CSS-anchored menu can move while the panel is open. The drag must
+  // live on the grip and use pointer capture, not window listeners installed by
+  // the effect that tears down whenever the menu rectangle changes.
+  assert.ok(source.includes('if (onGrip(event.target)) return;'), 'the column lets the grip receive its press');
+  assert.ok(source.includes('event.currentTarget.setPointerCapture(event.pointerId)'), 'the drag captures the pointer on the grip');
+  for (const handler of ['onPointerDown: startResize', 'onPointerMove: moveResize', 'onPointerUp: finishResize', 'onPointerCancel: finishResize', 'onLostPointerCapture: finishResize']) {
+    assert.ok(source.includes(handler), 'grip has ' + handler);
+  }
+  assert.ok(!source.includes("window.addEventListener('pointermove'"), 'the drag is not tied to the rect-dependent window listeners');
 
   const plugin = definition.factory(() => React);
   const {
     orderVendors, isVisionTwin, vendorFor, modelRowFor, surfaceOf, menuCardOf, selectionFor, settings, panel,
-    columnHeightStore, MIN_COLUMN_HEIGHT, credits, creditSourceOf, abbreviateCredit, creditExact, creditView,
+    columnHeightStore, MIN_COLUMN_HEIGHT, resizedHeight, credits, creditSourceOf, abbreviateCredit, creditExact, creditView,
     magpieAccountsFor, magpieCredit, parseMagpieBalance,
   } = plugin.__test;
+
+  assert.equal(resizedHeight(240, 500, 420, 700), 320, 'dragging up grows the vendor column');
+  assert.equal(resizedHeight(240, 500, 700, 700), MIN_COLUMN_HEIGHT, 'the drag cannot shrink below the usable minimum');
+  assert.equal(resizedHeight(240, 500, 10, 700), 700, 'the drag cannot grow past its height limit');
 
   assert.equal(settings.getSnapshot(), 'panel');
   settings.set('menu');

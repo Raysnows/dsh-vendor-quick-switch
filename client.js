@@ -72,9 +72,9 @@ window.__ModuleLoader__.load({
 .vqs-col{box-sizing:border-box;position:fixed;z-index:1200;display:flex;flex-direction:column;min-height:0;padding:4px;border:0;border-radius:var(--dsw-radius-lg);background:var(--dsw-menu-surface-fill,var(--dsw-alias-bg-overlay));backdrop-filter:var(--dsw-menu-backdrop-filter,blur(40px) saturate(150%));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,blur(40px) saturate(150%));box-shadow:var(--dsw-elevation-prominent);isolation:isolate;--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);color:var(--dsw-alias-label-primary);--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2)}
 .vqs-scroll{min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}
 .vqs-col .vqs-option{height:30px}
-.vqs-grip{position:absolute;top:2px;left:2px;z-index:2;box-sizing:border-box;width:12px;height:12px;padding:0;border:0;border-top-left-radius:var(--dsw-radius-lg);background:transparent;cursor:ns-resize;opacity:.45;touch-action:none;display:grid;place-items:center;color:var(--dsw-alias-label-tertiary)}
-.vqs-grip::before{content:"";width:8px;height:8px;background-image:repeating-linear-gradient(135deg,currentColor 0 1px,transparent 1px 3px)}
-.vqs-grip:hover,.vqs-grip:focus-visible{opacity:.95}
+.vqs-grip{flex:0 0 auto;box-sizing:border-box;width:100%;height:14px;padding:0;border:0;border-radius:var(--dsw-radius-md);background:transparent;cursor:ns-resize;opacity:.55;touch-action:none;display:grid;place-items:center;color:var(--dsw-alias-label-tertiary)}
+.vqs-grip::before{content:"";width:36px;height:3px;border-radius:2px;background:currentColor}
+.vqs-grip:hover,.vqs-grip:focus-visible{opacity:.95;background:var(--dsw-alias-interactive-bg-hover)}
 .vqs-grip:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-alias-brand-primary)}
 .vqs-grip[data-manual="true"]{opacity:.85}
 .vqs-settings{display:flex;flex-direction:column;gap:8px;padding:10px 0}
@@ -795,6 +795,11 @@ window.__ModuleLoader__.load({
 
     const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
+    /** New vendor-column height while the pointer is at clientY; clamped to the usable band. */
+    function resizedHeight(startHeight, startY, clientY, limit) {
+      return Math.max(MIN_COLUMN_HEIGHT, Math.min(limit, startHeight + (startY - clientY)));
+    }
+
     /**
      * The shipped popup card itself.
      *
@@ -1028,6 +1033,7 @@ window.__ModuleLoader__.load({
       const [dragHeight, setDragHeight] = React.useState(null);
       const manualHeight = React.useSyncExternalStore(columnHeightStore.subscribe, columnHeightStore.getSnapshot);
       const columnRef = React.useRef(null);
+      const dragRef = React.useRef(null);
       const { state: catalog } = useDirectory(getModels, state.sessionId);
       const creditRows = useCredits();
 
@@ -1100,51 +1106,13 @@ window.__ModuleLoader__.load({
         const grip = typeof column.querySelector === 'function' ? column.querySelector('.vqs-grip') : null;
         const onGrip = target => grip !== null && grip !== undefined
           && (target === grip || (typeof grip.contains === 'function' && grip.contains(target)));
-        let detachDrag = null;
-
-        /**
-         * Start a resize from the press that the column is about to swallow.
-         *
-         * The drag handler cannot live on the grip: this capture listener runs on
-         * the column first and stops the event, so a listener on the grip (or a
-         * React handler at the root) would never see it. Handling the press here
-         * keeps the menu open and gives the drag its starting point in one go.
-         */
-        const beginDrag = event => {
-          const box = column.getBoundingClientRect();
-          const startY = event.clientY;
-          const startHeight = box.height;
-          let latest = startHeight;
-          /* The bottom edge is the anchor, so the most this column can span is
-           * the distance from that edge up to the top inset. */
-          const limit = Math.max(MIN_COLUMN_HEIGHT, box.bottom - COLUMN_INSET);
-          const move = moveEvent => {
-            /* Dragging up lengthens the list, matching the upward growth. */
-            latest = Math.max(MIN_COLUMN_HEIGHT, Math.min(limit, startHeight + (startY - moveEvent.clientY)));
-            setDragHeight(latest);
-          };
-          const finish = () => {
-            window.removeEventListener('pointermove', move, true);
-            window.removeEventListener('pointerup', finish, true);
-            window.removeEventListener('pointercancel', finish, true);
-            detachDrag = null;
-            /* A plain click on the grip must not freeze the automatic length. */
-            if (Math.abs(latest - startHeight) >= 1) columnHeightStore.set(latest);
-            setDragHeight(null);
-          };
-          window.addEventListener('pointermove', move, true);
-          window.addEventListener('pointerup', finish, true);
-          window.addEventListener('pointercancel', finish, true);
-          detachDrag = finish;
-        };
 
         const swallowPress = event => {
-          if (onGrip(event.target)) {
-            event.preventDefault();
-            event.stopPropagation();
-            if (event.button === undefined || event.button === 0) beginDrag(event);
-            return;
-          }
+          /* The grip owns its drag through React pointer capture. This capture
+           * listener sits below the React root, so stopping a grip press here would
+           * hide it from that handler; the column's own React pointer handler is
+           * the bubble fence that keeps the shipped menu from seeing the press. */
+          if (onGrip(event.target)) return;
           event.stopPropagation();
         };
         const swallowFocus = event => {
@@ -1157,7 +1125,6 @@ window.__ModuleLoader__.load({
         return () => {
           column.removeEventListener('pointerdown', swallowPress, true);
           column.removeEventListener('mousedown', swallowFocus, true);
-          if (typeof detachDrag === 'function') detachDrag();
         };
       }, [state.open, rect]);
 
@@ -1244,6 +1211,61 @@ window.__ModuleLoader__.load({
         window.setTimeout(() => { revealVendor(surface, group, names); }, 120);
       };
 
+      /**
+       * Resize from the grip using pointer capture. The previous drag attached
+       * window listeners from the same effect that depends on `rect`, so any menu
+       * move during a press cleaned the listeners up and cancelled the drag. DSH
+       * 0.4 positions the menu with CSS anchor fallbacks, so its rectangle can
+       * change while the menu opens or the window resizes. Capture belongs to the
+       * grip, survives those layout changes, and keeps moves coming outside it.
+       */
+      const startResize = event => {
+        if (event.button !== undefined && event.button !== 0) return;
+        event.stopPropagation();
+        const column = columnRef.current;
+        if (column === null || column === undefined) return;
+        const box = column.getBoundingClientRect();
+        const startHeight = box.height;
+        const limit = Math.max(MIN_COLUMN_HEIGHT, box.bottom - COLUMN_INSET);
+        try {
+          if (typeof event.currentTarget.setPointerCapture === 'function' && event.pointerId !== undefined) {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }
+        } catch {
+          /* Capture is an enhancement. Moves still arrive through React while over the grip. */
+        }
+        dragRef.current = {
+          pointerId: event.pointerId, startY: event.clientY, startHeight, limit, latest: startHeight,
+        };
+        setDragHeight(startHeight);
+      };
+      const moveResize = event => {
+        const drag = dragRef.current;
+        if (drag === null) return;
+        if (drag.pointerId !== undefined && event.pointerId !== undefined && drag.pointerId !== event.pointerId) return;
+        event.stopPropagation();
+        drag.latest = resizedHeight(drag.startHeight, drag.startY, event.clientY, drag.limit);
+        setDragHeight(drag.latest);
+      };
+      const finishResize = event => {
+        const drag = dragRef.current;
+        if (drag === null) return;
+        if (drag.pointerId !== undefined && event?.pointerId !== undefined && drag.pointerId !== event.pointerId) return;
+        dragRef.current = null;
+        try {
+          const grip = event?.currentTarget;
+          if (drag.pointerId !== undefined && grip && typeof grip.hasPointerCapture === 'function'
+            && grip.hasPointerCapture(drag.pointerId)) {
+            grip.releasePointerCapture(drag.pointerId);
+          }
+        } catch {
+          /* Capture can already be gone after cancel or lostpointercapture. */
+        }
+        /* A plain click on the grip must not freeze the automatic length. */
+        if (Math.abs(drag.latest - drag.startHeight) >= 1) columnHeightStore.set(drag.latest);
+        setDragHeight(null);
+      };
+
       return h('div', {
         ref: columnRef,
         className: 'vqs-col',
@@ -1260,6 +1282,11 @@ window.__ModuleLoader__.load({
           'aria-label': t('grip.label'),
           title: t('grip.hint'),
           tabIndex: 0,
+          onPointerDown: startResize,
+          onPointerMove: moveResize,
+          onPointerUp: finishResize,
+          onPointerCancel: finishResize,
+          onLostPointerCapture: finishResize,
           onDoubleClick: event => {
             event.preventDefault();
             event.stopPropagation();

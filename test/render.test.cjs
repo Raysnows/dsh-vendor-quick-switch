@@ -165,6 +165,11 @@ assert.equal(index.props.style.bottom, 800 - 520, 'the bottom edge sits on the m
 assert.equal(index.props.style.top, undefined, 'the column is anchored at the bottom, not the top');
 assert.equal(index.props.style.maxHeight, 520 - 300, 'the automatic length mirrors the menu height');
 assert.ok(800 - index.props.style.bottom - index.props.style.maxHeight >= 8, 'stays below the window top');
+const grip = collect(index, node => node.props.className === 'vqs-grip')[0];
+assert.ok(grip && grip.type === 'button', 'the resize bar renders as a button');
+for (const handler of ['onPointerDown', 'onPointerMove', 'onPointerUp', 'onPointerCancel', 'onLostPointerCapture']) {
+  assert.equal(typeof grip.props[handler], 'function', 'the resize bar owns ' + handler);
+}
 
 // A menu that renders far past the window must not drag the column with it:
 // the column is clamped to the band and the menu itself is left alone.
